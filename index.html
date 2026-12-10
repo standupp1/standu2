@@ -2172,7 +2172,7 @@ select option{background:#111923;color:#eaf4fa}
 .sign-paper[data-orientation="landscape"]{aspect-ratio:297/210}
 .sign-paper[data-size="postcard"][data-orientation="landscape"]{aspect-ratio:148/100}
 .sign-paper-content{
-  position:relative;z-index:3;width:100%;height:100%;padding:13%;display:flex;align-items:center;justify-content:center;text-align:center;
+  position:absolute;inset:0;box-sizing:border-box;z-index:3;width:100%;height:100%;padding:13%;display:flex;align-items:center;justify-content:center;text-align:center;
   white-space:pre-wrap;overflow-wrap:anywhere;word-break:keep-all;overflow:hidden;color:#17234a;line-height:1.28;
   font-family:'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif
 }
@@ -3047,6 +3047,12 @@ PAGES['sign-maker'] = `<div class="main-header">
             <option value="right">오른쪽</option>
           </select>
         </div>
+      </div>
+      <div style="margin-top:14px" role="group" aria-label="글자 크기">
+        <div style="margin-bottom:6px">글자 크기 · <output id="sign-scale-label"></output></div>
+        <button class="btn" id="sign-smaller" aria-label="글자 작게" onclick="changeSignScale(-10)">−</button>
+        <button class="btn" onclick="changeSignScale(0)">자동 맞춤</button>
+        <button class="btn" id="sign-larger" aria-label="글자 크게" onclick="changeSignScale(10)">＋</button>
       </div>
       <div style="margin-top:14px;padding:11px 12px;border-radius:9px;background:var(--blue-dim);color:var(--text2);font-size:12px;line-height:1.65">
         인쇄 창에서 배율은 <b style="color:var(--text)">100% 또는 실제 크기</b>, 여백은 <b style="color:var(--text)">없음</b>으로 선택하세요. 배경색까지 출력하려면 <b style="color:var(--text)">배경 그래픽</b>도 켜주세요.
@@ -5585,6 +5591,7 @@ let signMakerSaveTimer = null;
 function normalizeSignMakerData(data){
   const source = data && typeof data === 'object' ? data : {};
   return {
+    scale: Math.max(50, Math.min(120, Number(source.scale) || 100)),
     text: String(source.text || '').slice(0, 500),
     theme: ['brand','pastel','line','plain'].includes(source.theme) ? source.theme : 'brand',
     size: source.size === 'postcard' ? 'postcard' : 'a4',
@@ -5622,15 +5629,22 @@ function getSignThemeLabel(theme){
 function fitSignText(content){
   if(!content) return;
   const paper = content.parentElement;
-  const width = paper?.clientWidth || 500;
-  const height = paper?.clientHeight || 700;
-  let fontSize = Math.floor(Math.min(width * .18, height * .16));
-  const minSize = Math.max(10, Math.floor(width * .025));
-  content.style.fontSize = fontSize + 'px';
-  while(fontSize > minSize && (content.scrollHeight > content.clientHeight + 1 || content.scrollWidth > content.clientWidth + 1)){
-    fontSize -= 1;
-    content.style.fontSize = fontSize + 'px';
+  if(!paper.clientWidth) return;
+  const span = content.firstElementChild;
+  const css = getComputedStyle(content);
+  const available = content.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+  let lo = 0, hi = Math.min(paper.clientWidth * .22, paper.clientHeight * .20);
+  for(let i=0;i<16;i++){
+    const mid = (lo+hi)/2;
+    content.style.fontSize = mid+'px';
+    if(span.getBoundingClientRect().height <= available && span.scrollWidth <= span.clientWidth+1) lo=mid;
+    else hi=mid;
   }
+  content.style.fontSize = (lo * signMakerData.scale / 120)+'px';
+}
+function changeSignScale(step){
+  signMakerData.scale = step ? Math.max(50,Math.min(120,signMakerData.scale+step)) : 100;
+  updateSignMaker();
 }
 function renderSignMakerPreview(){
   const paper = document.getElementById('sign-paper');
@@ -5641,7 +5655,13 @@ function renderSignMakerPreview(){
   paper.dataset.size = signMakerData.size;
   paper.dataset.orientation = signMakerData.orientation;
   paper.dataset.theme = signMakerData.theme;
-  content.textContent = signMakerData.text || '안내 문구를 입력해주세요.';
+  const span = document.createElement('span');
+  span.style.cssText='display:block;width:100%;min-width:0;flex:none';
+  span.textContent = signMakerData.text || '안내 문구를 입력해주세요.';
+  content.replaceChildren(span);
+  document.getElementById('sign-scale-label').textContent = signMakerData.scale===100?'자동':signMakerData.scale+'%';
+  document.getElementById('sign-smaller').disabled = signMakerData.scale<=50;
+  document.getElementById('sign-larger').disabled = signMakerData.scale>=120;
   content.classList.toggle('sign-empty-hint', !signMakerData.text.trim());
   content.style.fontWeight = signMakerData.weight;
   content.style.textAlign = signMakerData.align;
@@ -5671,6 +5691,7 @@ function initSignMaker(){
 }
 function updateSignMaker(){
   signMakerData = normalizeSignMakerData({
+    scale: signMakerData.scale,
     text: document.getElementById('sign-text')?.value || '',
     theme: document.getElementById('sign-theme')?.value || 'brand',
     size: document.getElementById('sign-size')?.value || 'a4',
@@ -5698,7 +5719,7 @@ function cleanupSignPrint(){
   if(root) root.innerHTML = '';
   document.getElementById('sign-dynamic-print-style')?.remove();
 }
-function printSignMaker(){
+async function printSignMaker(){
   updateSignMaker();
   if(!signMakerData.text.trim()){
     alert('인쇄할 안내 문구를 입력해주세요.');
@@ -5709,34 +5730,23 @@ function printSignMaker(){
   if(!root) return;
   const mm = getSignPaperMm();
   root.innerHTML = '';
-  const paper = document.createElement('div');
-  paper.className = 'sign-paper';
-  paper.dataset.size = signMakerData.size;
-  paper.dataset.orientation = signMakerData.orientation;
-  paper.dataset.theme = signMakerData.theme;
-  paper.style.width = mm.w + 'mm';
-  paper.style.height = mm.h + 'mm';
-  ['s1','s2','s3','s4'].forEach(cls => {
-    const sparkle = document.createElement('span');
-    sparkle.className = `sign-sparkle ${cls}`;
-    sparkle.setAttribute('aria-hidden','true');
-    sparkle.textContent = '✦';
-    paper.appendChild(sparkle);
-  });
-  const content = document.createElement('div');
-  content.className = 'sign-paper-content';
-  content.textContent = signMakerData.text;
-  content.style.fontWeight = signMakerData.weight;
-  content.style.textAlign = signMakerData.align;
-  paper.appendChild(content);
+  await document.fonts?.ready;
+  const preview = document.getElementById('sign-paper');
+  fitSignText(document.getElementById('sign-paper-content'));
+  const {width,height} = preview.getBoundingClientRect();
+  if(!width || !height) return;
+  const paper = preview.cloneNode(true);
+  paper.removeAttribute('id');
+  paper.querySelector('[id]').removeAttribute('id');
+  paper.style.cssText = `width:${width}px;height:${height}px;transform-origin:top left;transform:scale(${mm.w*96/25.4/width},${mm.h*96/25.4/height})`;
+  paper.querySelectorAll('.sign-sparkle').forEach((star,i)=>star.style.fontSize=getComputedStyle(preview.querySelectorAll('.sign-sparkle')[i]).fontSize);
   root.appendChild(paper);
   const style = document.createElement('style');
   style.id = 'sign-dynamic-print-style';
-  style.textContent = `@page{size:${mm.w}mm ${mm.h}mm;margin:0}`;
+  style.textContent = `@page{size:${mm.w}mm ${mm.h}mm;margin:0}@media print{body.printing-sign > #sign-print-root{width:${mm.w}mm;height:${mm.h}mm;overflow:hidden}}`;
   document.head.appendChild(style);
   document.body.classList.add('printing-sign');
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
-    fitSignText(content);
     window.print();
     setTimeout(cleanupSignPrint, 100);
   }));
