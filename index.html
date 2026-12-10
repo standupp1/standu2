@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>스탠드업 — PR 관리</title>
 <meta name="standup-build" content="2026-07-24-booth-calculator-integration">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -2266,6 +2266,37 @@ select option{background:#111923;color:#eaf4fa}
   .booth-calculator-note{font-size:11px;padding:9px 10px}
 }
 </style>
+<style>
+.pr-menu-toggle,.pr-stock-tools{display:none}
+@media screen and (max-width:768px){
+  .app,.main,.panel,.sign-maker-grid>*{min-width:0}
+  .main{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .sidebar{height:auto;max-height:72vh;max-height:72dvh;flex-wrap:wrap;align-content:flex-start;align-items:stretch;overflow:auto;scroll-snap-type:none;padding:4px 6px calc(4px + env(safe-area-inset-bottom));border-right:0}
+  .sidebar .sidebar-section{display:contents}
+  .sidebar .nav-item{height:auto;min-height:50px;flex:1 1 0;min-width:0;font-size:12px;line-height:1.3;padding:5px 2px;scroll-snap-align:none}
+  .sidebar:not(.pr-open) .nav-item:not([data-pr-quick]){display:none!important}
+  .sidebar.pr-open .sidebar-label{display:block;width:100%;margin:8px 0 2px;padding:2px 10px;color:#9dbdd0}
+  .sidebar.pr-open .nav-item{flex:0 0 33.333%;white-space:normal}
+  .pr-menu-toggle{display:block;flex:1 1 0;min-height:48px;color:#c7e9ff;background:var(--bg3);border:1px solid var(--border);border-radius:10px;font:inherit}
+  .sidebar.pr-open .pr-menu-toggle{flex-basis:100%;position:sticky;bottom:0}
+  .pr-stock-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:12px}
+  .pr-stock-tools input[type=search]{grid-column:1/-1}
+  .pr-stock-tools input[type=search],.pr-stock-tools select{min-width:0;width:100%;padding:8px 10px;min-height:44px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:9px;font:inherit;font-size:16px}
+  .pr-stock-tools label{display:flex;align-items:center;min-height:44px;padding:4px}
+  .pr-stock-tools output{grid-column:1/-1;color:var(--text2);font-size:12px}
+  #main-content .pr-filtered{display:none!important}
+  .inv-table:not(.surplus-table) td:nth-child(4)::before{content:'적용 평균단가 '}
+  .inv-table tr:not(:has(td[colspan])) td:nth-child(2){order:-2}
+  #inv-tbody tr:not(:has(td[colspan])) td:nth-child(5),#inv-tbody tr:not(:has(td[colspan])) td:nth-child(6){order:-1;text-align:left!important;font-size:15px!important}
+  .sign-preview-wrap{min-height:0}
+  .sign-editor-panel textarea,#sign-size,#sign-weight,#sign-align,#sign-orientation,#sign-theme{font-size:16px}
+  #login-screen{overflow-y:auto;padding:16px;justify-content:safe center}
+  .member-cards{max-width:100%;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,348px)}
+  #inv-tbody td.act-col::before{content:none}
+  .pr-condensed #inv-tbody tr:not(:has(td[colspan])) td:nth-child(3),.pr-condensed #inv-tbody tr:not(:has(td[colspan])) td:nth-child(4),.pr-condensed #inv-tbody tr:not(:has(td[colspan])) td:nth-child(7){display:none!important}
+  .table-sort-help{display:none}
+}
+</style>
 </head>
 <body>
 
@@ -2424,6 +2455,7 @@ select option{background:#111923;color:#eaf4fa}
       <span class="members-label">4명 운영 중</span>
     </div>
   </div>
+  <button type="button" class="pr-menu-toggle" aria-expanded="false">전체 메뉴</button>
 </aside>
 <main class="main" id="main-content"></main>
 </div>
@@ -4365,10 +4397,73 @@ function estatSubmitManual() {
 let currentPage = null;
 const NAV_MAP = {'dashboard':'대시보드','accounting':'회계 / 모임통장','pnl':'행사 손익','cost':'원가 관리','booth-calculator':'부스 계산기','orders':'제작 의뢰','inventory':'재고 현황','price-list':'가격표','sign-maker':'안내문 제작','surplus':'잉여재고','kanban':'굿즈제작 작업현황','expenses':'경비처리','expense-requests':'내 소명 요청','illust':'일러작업현황','artists':'작가 / 모집','vendors':'제작 업체','permissions':'권한 관리','notices':'공지','settings':'설정','sales':'매출 입력','settlement':'정산내역서','event-stats':'행사 통계'};
 
+function prCloseMenu(){
+  const bar=document.querySelector('.sidebar'), toggle=bar.querySelector('.pr-menu-toggle');
+  bar.classList.remove('pr-open');toggle.setAttribute('aria-expanded','false');toggle.textContent='전체 메뉴';bar.scrollTop=0;
+}
+(function initPrNav(){
+  const bar=document.querySelector('.sidebar'), toggle=bar.querySelector('.pr-menu-toggle');
+  bar.querySelectorAll('.nav-item').forEach(el=>{
+    const label=Array.from(el.childNodes).filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).join('');
+    if(['재고 현황','잉여재고','안내문 제작'].includes(label))el.dataset.prQuick='';
+    el.setAttribute('role','button');el.tabIndex=0;
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();el.click()}});
+  });
+  toggle.onclick=()=>{
+    if(bar.classList.contains('pr-open'))return prCloseMenu();
+    bar.classList.add('pr-open');toggle.setAttribute('aria-expanded','true');toggle.textContent='메뉴 닫기';
+    bar.scrollTop=0;
+  };
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&bar.classList.contains('pr-open')){prCloseMenu();toggle.focus()}});
+  document.addEventListener('click',e=>{if(bar.classList.contains('pr-open')&&!bar.contains(e.target))prCloseMenu()});
+})();
+function prMountStock(main, kind){
+  const body=main.querySelector(kind==='inventory'?'#inv-tbody':'#surplus-tbody');
+  if(!body)return;
+  const table=body.closest('table'),tools=document.createElement('div');
+  tools.className='pr-stock-tools';tools.dataset.kind=kind;
+  tools.innerHTML='<input type="search" aria-label="굿즈명 또는 작가 검색" placeholder="굿즈명 또는 작가 검색"><select aria-label="재고 정렬"><option value="">기본 순서</option></select><label><input type="checkbox">품절만</label><output aria-live="polite"></output>';
+  const select=tools.querySelector('select');
+  if(kind==='inventory'){
+    table.classList.add('pr-condensed');
+    const label=document.createElement('label'), check=document.createElement('input');check.type='checkbox';
+    label.append(check,' 관리 항목 보기');tools.insertBefore(label,tools.querySelector('output'));
+    check.onchange=()=>table.classList.toggle('pr-condensed',!check.checked);
+  }
+  table.querySelectorAll('button[data-sort-key]').forEach(b=>{
+    const key=b.dataset.sortKey,label=b.firstChild.textContent.trim();
+    for(const [dir,mark] of [['asc','오름차순'],['desc','내림차순']])select.add(new Option(label+' · '+mark,key+':'+dir));
+  });
+  tools.querySelector('[type=search]').oninput=()=>prFilterStock(kind);
+  tools.querySelector('[type=checkbox]').onchange=()=>prFilterStock(kind);
+  select.onchange=()=>{
+    const [key,dir]=select.value.split(':');Object.assign(tableSortState[kind],{key:key||null,direction:dir||null});
+    if(kind==='inventory')renderInv(window._iv||'all');else renderSurplus();
+  };
+  table.before(tools);
+}
+function prFilterStock(kind){
+  const tools=document.querySelector('.pr-stock-tools[data-kind="'+kind+'"]');if(!tools)return;
+  const needle=tools.querySelector('[type=search]').value.trim().toLocaleLowerCase();
+  const zero=tools.querySelector('[type=checkbox]').checked;
+  const body=document.getElementById(kind==='inventory'?'inv-tbody':'surplus-tbody');if(!body)return;
+  let count=0;
+  for(const row of body.rows){
+    const cells=row.cells;if(cells.length<4)continue;
+    const stock=Number(cells[kind==='inventory'?5:2].textContent.replace(/,/g,''));
+    const matched=(cells[0].textContent+' '+cells[1].textContent).toLocaleLowerCase().includes(needle)&&(!zero||stock<=0);
+    row.classList.toggle('pr-filtered',!matched);if(matched)count++;
+  }
+  const state=tableSortState[kind];
+  tools.querySelector('select').value=state.key?state.key+':'+state.direction:'';
+  tools.querySelector('output').textContent=count?count+'개 품목 표시':'표시할 품목이 없습니다.';
+}
 function navigate(pageKey) {
   const main = document.getElementById('main-content');
   if (!PAGES[pageKey]) { console.error('No page:', pageKey); return; }
   main.innerHTML = PAGES[pageKey];
+  prCloseMenu();
+  if(pageKey==='inventory'||pageKey==='surplus') prMountStock(main,pageKey);
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n => {
     const textNodes = Array.from(n.childNodes)
@@ -4389,6 +4484,7 @@ function navigate(pageKey) {
     }, 0);
   }
   main.scrollTop = 0;
+  if(matchMedia('(max-width:768px)').matches) window.scrollTo(0,0);
 }
 function setNav(el) {
   // 배지 <span> 텍스트를 제외하고 nav-item의 텍스트 노드만 읽음
@@ -5189,6 +5285,7 @@ function updateTableSortHeaders(tableName){
     const th=btn.closest('th');
     if(th) th.setAttribute('aria-sort',active?(state.direction==='asc'?'ascending':'descending'):'none');
   });
+  prFilterStock(tableName);
 }
 function toggleTableSort(tableName,key){
   const state=tableSortState[tableName];
